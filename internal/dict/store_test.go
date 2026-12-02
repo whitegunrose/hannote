@@ -1,7 +1,9 @@
 package dict
 
 import (
+	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -59,6 +61,44 @@ func TestWriteAndLookup(t *testing.T) {
 
 	if got, _ := s.Lookup("없는말"); len(got) != 0 {
 		t.Errorf("unknown word returned %+v", got)
+	}
+}
+
+func TestOpenRejectsOldSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "krdict.db")
+	w, err := Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Insert(Entry{KrdictID: 1, Headword: "방금", Unit: "단어"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The fresh file opens, so a failure below comes from the version.
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("fresh database refused: %v", err)
+	}
+	s.Close()
+
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE meta SET value = '0' WHERE key = 'schema_version'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	_, err = Open(path)
+	if err == nil {
+		t.Fatal("Open accepted schema_version 0")
+	}
+	if msg := err.Error(); !strings.Contains(msg, "schema 0") || !strings.Contains(msg, "re-run hannote-import") {
+		t.Errorf("error = %q, want \"schema 0\" and \"re-run hannote-import\"", msg)
 	}
 }
 
