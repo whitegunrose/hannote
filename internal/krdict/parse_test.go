@@ -103,3 +103,70 @@ func TestCleanerReplacesControlChars(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// formsXML holds two made-up entries built to reach the branches the sample
+// file doesn't: two pronunciations, and contracted forms (준말) in
+// FormRepresentation, including one that repeats a listed form and one that
+// repeats the headword.
+const formsXML = `<?xml version="1.0" encoding="UTF-8"?>
+<LexicalResource dtdVersion="16">
+	<Lexicon>
+		<LexicalEntry att="id" val="1">
+			<feat att="lexicalUnit" val="단어" />
+			<Lemma>
+				<feat att="writtenForm" val="맛있다" />
+			</Lemma>
+			<WordForm>
+				<feat att="type" val="발음" />
+				<feat att="pronunciation" val="마딛따" />
+				<feat att="pronunciation" val="마싣따" />
+			</WordForm>
+		</LexicalEntry>
+		<LexicalEntry att="id" val="2">
+			<feat att="lexicalUnit" val="단어" />
+			<Lemma>
+				<feat att="writtenForm" val="가지다" />
+			</Lemma>
+			<WordForm>
+				<feat att="type" val="활용" />
+				<feat att="writtenForm" val="가지어" />
+				<feat att="pronunciation" val="가지어" />
+				<FormRepresentation>
+					<feat att="writtenForm" val="가져" />
+				</FormRepresentation>
+				<FormRepresentation>
+					<feat att="writtenForm" val="가지어" />
+				</FormRepresentation>
+				<FormRepresentation>
+					<feat att="writtenForm" val="가지다" />
+				</FormRepresentation>
+			</WordForm>
+		</LexicalEntry>
+	</Lexicon>
+</LexicalResource>
+`
+
+func TestParseFormsAndPronunciations(t *testing.T) {
+	var got []dict.Entry
+	if err := Parse(strings.NewReader(formsXML), func(e dict.Entry) error { got = append(got, e); return nil }); err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d entries, want 2", len(got))
+	}
+
+	// Every pronunciation is kept, in file order, joined with ", ".
+	if p := got[0].Pronunciation; p != "마딛따, 마싣따" {
+		t.Errorf("맛있다 pronunciation = %q, want %q", p, "마딛따, 마싣따")
+	}
+
+	// The contracted form is added; the repeat of 가지어 and the headword are not.
+	gajida := got[1]
+	if f := strings.Join(gajida.Forms, ","); f != "가지어,가져" {
+		t.Errorf("가지다 forms = %v, want [가지어 가져]", gajida.Forms)
+	}
+	// A pronunciation inside a 활용 WordForm is not the word's pronunciation.
+	if gajida.Pronunciation != "" {
+		t.Errorf("가지다 pronunciation = %q, want empty", gajida.Pronunciation)
+	}
+}
